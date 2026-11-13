@@ -16,6 +16,8 @@ set -euo pipefail
 PATCHES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOP="${ANDROID_BUILD_TOP:-$(cd "$PATCHES_DIR/.." && pwd)}"
 BRANCH="local-patches"
+GIT_NAME="$(git -C "$PATCHES_DIR" config user.name || echo Firenza)"
+GIT_EMAIL="$(git -C "$PATCHES_DIR" config user.email || echo 75577700+froyoandroid@users.noreply.github.com)"
 
 apply_one() {
     local proj="$1" patch="$2" dir="$TOP/$1"
@@ -30,7 +32,10 @@ apply_one() {
     fi
     # Put the commit on a topic branch so `repo sync` rebases it forward.
     ( cd "$dir" && { repo start "$BRANCH" . >/dev/null 2>&1 || git checkout -B "$BRANCH" >/dev/null 2>&1; } )
-    if git -C "$dir" am "$patch" >/dev/null 2>&1; then
+    # The upstream checkouts carry no git identity (and global config is off
+    # limits), so commit as the identity configured in this patches repo.
+    if git -C "$dir" -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \
+            am --committer-date-is-author-date "$patch" >/dev/null 2>&1; then
         echo "  + applied: $(basename "$patch")"
     else
         git -C "$dir" am --abort >/dev/null 2>&1 || true
