@@ -1,7 +1,8 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From e137ebece3d96a4e19bf07a67b4157da09803d73 Mon Sep 17 00:00:00 2001
 From: Firenza <75577700+froyoandroid@users.noreply.github.com>
-Date: Sat, 14 Nov 2026 03:31:35 +0000
-Subject: [PATCH] libcameraservice: Report client and operating mode to the MediaTek ATMs HAL
+Date: Sat, 14 Nov 2026 12:09:03 +0000
+Subject: [PATCH] libcameraservice: Report client and operating mode to the
+ MediaTek ATMs HAL
 
 MediaTek camera HALs (chopin: libmtkcam_device3_hal, the ov64b40 IdxMgr,
 3A/pipeline policy) read "app identity" factors from
@@ -18,19 +19,32 @@ layout of the stock BpHwATMs::_hidl_set_atms_factor.
 The calls run on one worker thread; callers wait at most 100 ms and
 failures are only logged. Everything is a no-op unless the device sets
 ro.camera.atms_factor.enabled=true.
+
+Change-Id: I3633407f17783b7badaea4d486d1bf0a24800bef
 ---
+ services/camera/libcameraservice/Android.bp   |   1 +
+ .../camera/libcameraservice/CameraService.cpp |   3 +
+ .../device3/Camera3Device.cpp                 |   3 +
+ .../libcameraservice/utils/AtmsFactor.cpp     | 186 ++++++++++++++++++
+ .../libcameraservice/utils/AtmsFactor.h       |  45 +++++
+ 5 files changed, 238 insertions(+)
+ create mode 100644 services/camera/libcameraservice/utils/AtmsFactor.cpp
+ create mode 100644 services/camera/libcameraservice/utils/AtmsFactor.h
+
 diff --git a/services/camera/libcameraservice/Android.bp b/services/camera/libcameraservice/Android.bp
+index 362a390b8f..999844f4fb 100644
 --- a/services/camera/libcameraservice/Android.bp
 +++ b/services/camera/libcameraservice/Android.bp
-@@ -211,6 +211,7 @@
+@@ -210,6 +210,7 @@ cc_library {
          "utils/SessionConfigurationUtilsHidl.cpp",
          "utils/TagMonitor.cpp",
          "utils/LatencyHistogram.cpp",
 +        "utils/AtmsFactor.cpp",
          "utils/Utils.cpp",
          "utils/VirtualDeviceCameraIdMapper.cpp",
-         "ext/ICameraServiceExt.cpp",
+     ],
 diff --git a/services/camera/libcameraservice/CameraService.cpp b/services/camera/libcameraservice/CameraService.cpp
+index cc7dab4d65..403f3531a5 100644
 --- a/services/camera/libcameraservice/CameraService.cpp
 +++ b/services/camera/libcameraservice/CameraService.cpp
 @@ -84,6 +84,7 @@
@@ -41,15 +55,17 @@ diff --git a/services/camera/libcameraservice/CameraService.cpp b/services/camer
  #include "utils/CameraServiceProxyWrapper.h"
  #include "utils/CameraTraces.h"
  #include "utils/SessionConfigurationUtils.h"
-@@ -2609,6 +2610,7 @@
+@@ -2579,6 +2580,8 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
+     const std::string clientPackageName =
              clientAttribution.packageName.value_or(kUnknownPackageName);
  
-     sCurrPackageName = clientPackageName;
 +    atms::setClientName(clientPackageName);
- 
++
      {
          // Acquire mServiceLock and prevent other clients from connecting
+         std::unique_ptr<AutoConditionLock> lock =
 diff --git a/services/camera/libcameraservice/device3/Camera3Device.cpp b/services/camera/libcameraservice/device3/Camera3Device.cpp
+index ca159874fb..cebcf7001c 100644
 --- a/services/camera/libcameraservice/device3/Camera3Device.cpp
 +++ b/services/camera/libcameraservice/device3/Camera3Device.cpp
 @@ -74,6 +74,7 @@
@@ -60,67 +76,18 @@ diff --git a/services/camera/libcameraservice/device3/Camera3Device.cpp b/servic
  #include "utils/CameraTraces.h"
  #include "utils/SchedulingPolicyUtils.h"
  #include "utils/SessionConfigurationUtils.h"
-@@ -1435,6 +1436,8 @@
- status_t Camera3Device::configureStreams(const CameraMetadata& sessionParams, int operatingMode) {
+@@ -1436,6 +1437,8 @@ status_t Camera3Device::configureStreams(const CameraMetadata& sessionParams, in
      ATRACE_CALL();
      ALOGV("%s: E", __FUNCTION__);
-+
-+    atms::setOperationMode(operatingMode);
  
++    atms::setOperationMode(operatingMode);
++
      Mutex::Autolock il(mInterfaceLock);
      Mutex::Autolock l(mLock);
-diff --git a/services/camera/libcameraservice/utils/AtmsFactor.h b/services/camera/libcameraservice/utils/AtmsFactor.h
-new file mode 100644
---- /dev/null
-+++ b/services/camera/libcameraservice/utils/AtmsFactor.h
-@@ -0,0 +1,45 @@
-+/*
-+ * Copyright (C) 2026 The LineageOS Project
-+ *
-+ * Licensed under the Apache License, Version 2.0 (the "License");
-+ * you may not use this file except in compliance with the License.
-+ * You may obtain a copy of the License at
-+ *
-+ *      http://www.apache.org/licenses/LICENSE-2.0
-+ *
-+ * Unless required by applicable law or agreed to in writing, software
-+ * distributed under the License is distributed on an "AS IS" BASIS,
-+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-+ * See the License for the specific language governing permissions and
-+ * limitations under the License.
-+ */
-+
-+#ifndef ANDROID_SERVERS_CAMERA_ATMSFACTOR_H
-+#define ANDROID_SERVERS_CAMERA_ATMSFACTOR_H
-+
-+#include <string>
-+
-+namespace android {
-+namespace atms {
-+
-+/**
-+ * MediaTek camera HALs read "app identity" factors from the
-+ * vendor.mediatek.hardware.camera.atms@1.0::IATMs/default service (e.g. tuning
-+ * paths that only apply to a given client package or operating mode). Stock
-+ * MediaTek/Xiaomi cameraservers set them; AOSP does not.
-+ *
-+ * Both calls are no-ops unless ro.camera.atms_factor.enabled=true. They never
-+ * fail the caller: the HIDL transaction runs on a worker thread, the caller
-+ * waits at most a short bound for it, and errors are only logged.
-+ */
-+
-+// Sets APP_NAME to the connecting client's package name.
-+void setClientName(const std::string& packageName);
-+
-+// Sets OPER_MODE to the stream configuration operating mode, as "0x%x".
-+void setOperationMode(int operatingMode);
-+
-+}  // namespace atms
-+}  // namespace android
-+
-+#endif  // ANDROID_SERVERS_CAMERA_ATMSFACTOR_H
+ 
 diff --git a/services/camera/libcameraservice/utils/AtmsFactor.cpp b/services/camera/libcameraservice/utils/AtmsFactor.cpp
 new file mode 100644
+index 0000000000..f09fc9f898
 --- /dev/null
 +++ b/services/camera/libcameraservice/utils/AtmsFactor.cpp
 @@ -0,0 +1,186 @@
@@ -310,6 +277,57 @@ new file mode 100644
 +
 +}  // namespace atms
 +}  // namespace android
+diff --git a/services/camera/libcameraservice/utils/AtmsFactor.h b/services/camera/libcameraservice/utils/AtmsFactor.h
+new file mode 100644
+index 0000000000..61392ebca6
+--- /dev/null
++++ b/services/camera/libcameraservice/utils/AtmsFactor.h
+@@ -0,0 +1,45 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef ANDROID_SERVERS_CAMERA_ATMSFACTOR_H
++#define ANDROID_SERVERS_CAMERA_ATMSFACTOR_H
++
++#include <string>
++
++namespace android {
++namespace atms {
++
++/**
++ * MediaTek camera HALs read "app identity" factors from the
++ * vendor.mediatek.hardware.camera.atms@1.0::IATMs/default service (e.g. tuning
++ * paths that only apply to a given client package or operating mode). Stock
++ * MediaTek/Xiaomi cameraservers set them; AOSP does not.
++ *
++ * Both calls are no-ops unless ro.camera.atms_factor.enabled=true. They never
++ * fail the caller: the HIDL transaction runs on a worker thread, the caller
++ * waits at most a short bound for it, and errors are only logged.
++ */
++
++// Sets APP_NAME to the connecting client's package name.
++void setClientName(const std::string& packageName);
++
++// Sets OPER_MODE to the stream configuration operating mode, as "0x%x".
++void setOperationMode(int operatingMode);
++
++}  // namespace atms
++}  // namespace android
++
++#endif  // ANDROID_SERVERS_CAMERA_ATMSFACTOR_H
 -- 
-2.43.0
+2.53.0
 
