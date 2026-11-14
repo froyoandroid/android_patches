@@ -21,6 +21,7 @@ applies stops the script so you can rebase it (a loud failure, by design).
 |---|---|---|
 | `system/core` | rate-limit RefBase explicit-destruction backtrace | MediaTek `libgpu_aux` trips `RefBase`'s per-object CallStack capture on every `eglDestroyImageKHR`, pegging the GPU thread → media-playback stutter. See PORT-LOG 2026-07-23. |
 | `frameworks/av` | Revert "codec2: Extend the queue empty work hack to MTK decoders too" | MTK decoder behavior (was the sole delta of the retired `frameworks/av` fork). Re-evaluate whether upstream still needs it. |
+| `frameworks/av` | libcameraservice: Report client and operating mode to the MediaTek ATMs HAL | Stock chopin cameraserver (libcameraimpl) set APP_NAME / OPER_MODE on `vendor.mediatek.hardware.camera.atms@1.0::IATMs/default`; MTK HAL paths branch on them. No-op unless `ro.camera.atms_factor.enabled=true` (set by mt6893-common). |
 
 ## Adding a patch
 
