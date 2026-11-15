@@ -1,0 +1,110 @@
+From eca8cbc6f20d41c53d475f538718df900d2f956e Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 03:00:24 +0000
+Subject: [PATCH] libmediaplayerservice: Accept fractional I-frame intervals
+
+video-param-i-frames-interval is only parsed as integer seconds, so
+values such as 0.033 are rejected with BAD_VALUE and the encoder keeps
+its default one second GOP.
+
+MIUI Camera's 960 fps slow motion records 240 fps and asks for an I frame
+every 8 frames (8 / fps seconds). Its frame interpolator decodes only
+those frames for the normal speed parts, so with a 240 frame GOP it
+decodes P frames without their references and the output turns blocky.
+
+Fall back to parsing a float and pass it to the encoder as a float
+i-frame-interval, which Codec2 already maps to the sync frame period.
+Integer values keep the existing int32 path.
+
+Change-Id: I6cb0c165cec02f3f2974f25ea50c5886ada46351
+---
+ .../StagefrightRecorder.cpp                   | 22 ++++++++++++++-----
+ .../StagefrightRecorder.h                     |  4 ++--
+ 2 files changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/media/libmediaplayerservice/StagefrightRecorder.cpp b/media/libmediaplayerservice/StagefrightRecorder.cpp
+index ca8eaf034e..287f35aadf 100644
+--- a/media/libmediaplayerservice/StagefrightRecorder.cpp
++++ b/media/libmediaplayerservice/StagefrightRecorder.cpp
+@@ -188,7 +188,7 @@ void StagefrightRecorder::updateMetrics() {
+     mMetricsItem->setInt32(kRecorderAudioChannels, mAudioChannels);
+     mMetricsItem->setInt32(kRecorderAudioBitrate, mAudioBitRate);
+     // TBD mInterleaveDurationUs = 0;
+-    mMetricsItem->setInt32(kRecorderVideoIframeInterval, mIFramesIntervalSec);
++    mMetricsItem->setInt32(kRecorderVideoIframeInterval, static_cast<int32_t>(mIFramesIntervalSec));
+     // TBD mAudioSourceNode = 0;
+     // TBD mUse64BitFileOffset = false;
+     if (mMovieTimeScale != -1)
+@@ -711,9 +711,11 @@ status_t StagefrightRecorder::setParamInterleaveDuration(int32_t durationUs) {
+ 
+ // If seconds <  0, only the first frame is I frame, and rest are all P frames
+ // If seconds == 0, all frames are encoded as I frames. No P frames
+-// If seconds >  0, it is the time spacing (seconds) between 2 neighboring I frames
+-status_t StagefrightRecorder::setParamVideoIFramesInterval(int32_t seconds) {
+-    ALOGV("setParamVideoIFramesInterval: %d seconds", seconds);
++// If seconds >  0, it is the time spacing (seconds) between 2 neighboring I frames.
++// Fractional seconds are accepted (e.g. 0.033 for an I frame every 8 frames at 240 fps,
++// which MIUI Camera's slow motion interpolator relies on).
++status_t StagefrightRecorder::setParamVideoIFramesInterval(float seconds) {
++    ALOGV("setParamVideoIFramesInterval: %f seconds", seconds);
+     mIFramesIntervalSec = seconds;
+     return OK;
+ }
+@@ -1052,6 +1054,10 @@ status_t StagefrightRecorder::setParameter(
+         if (safe_strtoi32(value.c_str(), &seconds)) {
+             return setParamVideoIFramesInterval(seconds);
+         }
++        double fseconds;
++        if (safe_strtod(value.c_str(), &fseconds) && fseconds >= 0 && fseconds <= 0x007FFFFFFF) {
++            return setParamVideoIFramesInterval(static_cast<float>(fseconds));
++        }
+     } else if (key == "video-param-encoder-profile") {
+         int32_t profile;
+         if (safe_strtoi32(value.c_str(), &profile)) {
+@@ -2111,7 +2117,11 @@ status_t StagefrightRecorder::setupVideoEncoder(
+     format->setInt32("bitrate", mVideoBitRate);
+     format->setInt32("bitrate-mode", mVideoBitRateMode);
+     format->setInt32("frame-rate", mFrameRate);
+-    format->setInt32("i-frame-interval", mIFramesIntervalSec);
++    if (mIFramesIntervalSec == static_cast<int32_t>(mIFramesIntervalSec)) {
++        format->setInt32("i-frame-interval", static_cast<int32_t>(mIFramesIntervalSec));
++    } else {
++        format->setFloat("i-frame-interval", mIFramesIntervalSec);
++    }
+ 
+     if (mVideoTimeScale > 0) {
+         format->setInt32("time-scale", mVideoTimeScale);
+@@ -2745,7 +2755,7 @@ status_t StagefrightRecorder::dump(
+     result.append(buffer);
+     snprintf(buffer, SIZE, "     Encoder level: %d\n", mVideoEncoderLevel);
+     result.append(buffer);
+-    snprintf(buffer, SIZE, "     I frames interval (s): %d\n", mIFramesIntervalSec);
++    snprintf(buffer, SIZE, "     I frames interval (s): %.3f\n", mIFramesIntervalSec);
+     result.append(buffer);
+     snprintf(buffer, SIZE, "     Frame size (pixels): %dx%d\n", mVideoWidth, mVideoHeight);
+     result.append(buffer);
+diff --git a/media/libmediaplayerservice/StagefrightRecorder.h b/media/libmediaplayerservice/StagefrightRecorder.h
+index 3832fe77a3..7d54a80d82 100644
+--- a/media/libmediaplayerservice/StagefrightRecorder.h
++++ b/media/libmediaplayerservice/StagefrightRecorder.h
+@@ -130,7 +130,7 @@ private:
+     int32_t mAudioChannels;
+     int32_t mSampleRate;
+     int32_t mInterleaveDurationUs;
+-    int32_t mIFramesIntervalSec;
++    float mIFramesIntervalSec;
+     int32_t mCameraId;
+     int32_t mVideoEncoderProfile;
+     int32_t mVideoEncoderLevel;
+@@ -228,7 +228,7 @@ private:
+     status_t setParamVideoEncodingBitRate(int32_t bitRate);
+     status_t setParamVideoBitRateMode(int32_t bitRateMode);
+     status_t setParamVideoEncodingQuality(int32_t quality);
+-    status_t setParamVideoIFramesInterval(int32_t seconds);
++    status_t setParamVideoIFramesInterval(float seconds);
+     status_t setParamVideoEncoderProfile(int32_t profile);
+     status_t setParamVideoEncoderLevel(int32_t level);
+     status_t setParamVideoCameraId(int32_t cameraId);
+-- 
+2.53.0
+
