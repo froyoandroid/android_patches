@@ -1,0 +1,82 @@
+From e6b344bb45f08e642d77fa99324a1825ad13a9a4 Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 08:30:55 +0000
+Subject: [PATCH 1/2] libcameraservice: Keep Xiaomi custom stream sizes
+ unrounded
+
+Xiaomi camera HALs advertise extra output sizes in the vendor tag
+com.xiaomi.scaler.availableStreamConfigurations. Stock MIUI's
+roundBufferDimensionNearest asks libcameraimpl
+(CameraImpl::getCustomBestSize) first and keeps an exact match.
+
+Without it, the MIUI camera's raw ISP tuning stream (YV12 2560x1920 on
+chopin front and macro) is rounded to a standard size, the HAL fills the
+buffer with pixels, and isphal parses them as tuning metadata, crashing
+camerahalserver in IMetadata::unflatten.
+
+Look the format and size up in that tag and return it unrounded on an
+exact OUTPUT match.
+
+Change-Id: I5665c528acf3df8f5bc6d9eafb80a883af19aa0a
+---
+ .../utils/SessionConfigurationUtils.cpp       | 37 +++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+index 4e7553513f..10b02a723a 100644
+--- a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
++++ b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+@@ -161,6 +161,35 @@ int64_t euclidDistSquare(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+     return d0 * d0 + d1 * d1;
+ }
+ 
++static bool isXiaomiCustomSize(int32_t width, int32_t height, int32_t format,
++        const CameraMetadata& info) {
++    sp<VendorTagDescriptorCache> vtCache = VendorTagDescriptorCache::getGlobalVendorTagCache();
++    sp<VendorTagDescriptor> vTags = nullptr;
++    if (vtCache.get() != nullptr) {
++        vtCache->getVendorTagDescriptor(info.getVendorId(), &vTags);
++    }
++    if (vTags.get() == nullptr) {
++        vTags = VendorTagDescriptor::getGlobalVendorTagDescriptor();
++    }
++    uint32_t tag;
++    if (CameraMetadata::getTagFromName("com.xiaomi.scaler.availableStreamConfigurations",
++            vTags.get(), &tag) != OK) {
++        return false;
++    }
++    camera_metadata_ro_entry entry = info.find(tag);
++    for (size_t i = 0; i + 3 < entry.count; i += 4) {
++        if (entry.data.i32[i] == format && entry.data.i32[i + 1] == width &&
++                entry.data.i32[i + 2] == height &&
++                entry.data.i32[i + 3] ==
++                        ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT) {
++            ALOGV("%s: keep %dx%d format %#x from xiaomi size", __FUNCTION__, width, height,
++                    format);
++            return true;
++        }
++    }
++    return false;
++}
++
+ bool roundBufferDimensionNearest(int32_t width, int32_t height,
+         int32_t format, android_dataspace dataSpace,
+         const CameraMetadata& info, bool maxResolution, /*out*/int32_t* outWidth,
+@@ -192,6 +221,14 @@ bool roundBufferDimensionNearest(int32_t width, int32_t height,
+     int32_t bestWidth = -1;
+     int32_t bestHeight = -1;
+ 
++    // Xiaomi HALs list extra output sizes (such as the MTK ISP raw tuning buffer)
++    // in com.xiaomi.scaler.availableStreamConfigurations. Keep an exact match
++    // unrounded, as the stock MIUI camera service does.
++    if (isXiaomiCustomSize(width, height, format, info)) {
++        bestWidth = width;
++        bestHeight = height;
++    }
++
+     // Iterate through listed stream configurations and find the one with the smallest euclidean
+     // distance from the given dimensions for the given format.
+     for (size_t i = 0; i < streamConfigs.count; i += 4) {
+-- 
+2.53.0
+
