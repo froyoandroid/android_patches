@@ -44,9 +44,15 @@ apply_one() {
     fi
 }
 
+# Optional args: only apply patches for these project paths
+# (e.g. `apply-patches.sh packages/apps/Settings`). No args = all.
 rc=0
 while IFS= read -r -d '' patch; do
     proj="$(dirname "${patch#"$PATCHES_DIR"/}")"
+    if [ "$#" -gt 0 ]; then
+        want=0; for p in "$@"; do [ "$proj" = "${p%/}" ] && want=1; done
+        [ "$want" = 1 ] || continue
+    fi
     apply_one "$proj" "$patch" || rc=1
 done < <(find "$PATCHES_DIR" -name '*.patch' -print0 | sort -z)
 
