@@ -1,5 +1,5 @@
 From 224b3cb6a34203c5c6730728484437afe3806a63 Mon Sep 17 00:00:00 2001
-From: FIRENZA <firenza@users.noreply.github.com>
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 15:09:12 +0000
 Subject: [PATCH] recovery: Install unsigned packages without the verification
  prompt
