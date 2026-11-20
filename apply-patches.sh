@@ -38,7 +38,7 @@ apply_one() {
             am --committer-date-is-author-date "$patch" >/dev/null 2>&1; then
         echo "  + applied: $(basename "$patch")"
     else
-        git -C "$dir" am --abort >/dev/null 2>&1 || true
+        git -C "$dir" -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" am --abort >/dev/null 2>&1 || true
         echo "  ! FAILED: $(basename "$patch") no longer applies to $proj -- rebase it" >&2
         return 1
     fi

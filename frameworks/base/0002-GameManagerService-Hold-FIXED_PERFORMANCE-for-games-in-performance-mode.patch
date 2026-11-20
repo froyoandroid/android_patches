@@ -1,0 +1,122 @@
+From 10d43eada07974ac1a9b7ce12b04c4bffbac829f Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Thu, 19 Nov 2026 08:43:36 +0000
+Subject: [PATCH] GameManagerService: Hold FIXED_PERFORMANCE for games in
+ performance mode
+
+The power HAL only sees Mode.GAME, which fires for every game in the
+foreground no matter which game mode the user picked, so it cannot tell
+the standard (Balanced) mode from the performance mode set by GameSpace.
+
+Hold Mode.FIXED_PERFORMANCE while only games are in the foreground and
+at least one of them runs in GAME_MODE_PERFORMANCE. It is re-evaluated
+when a uid moves to or off the top and when the game mode changes, and
+cleared on service start like the other game power modes.
+---
+ .../server/app/GameManagerService.java        | 48 +++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/services/core/java/com/android/server/app/GameManagerService.java b/services/core/java/com/android/server/app/GameManagerService.java
+index e14b5acb4384..3d8176dc35b9 100644
+--- a/services/core/java/com/android/server/app/GameManagerService.java
++++ b/services/core/java/com/android/server/app/GameManagerService.java
+@@ -196,6 +196,8 @@ public final class GameManagerService extends IGameManagerService.Stub {
+     private final Set<Integer> mGameForegroundUids = new HashSet<>();
+     @GuardedBy("mUidObserverLock")
+     private final Set<Integer> mNonGameForegroundUids = new HashSet<>();
++    @GuardedBy("mUidObserverLock")
++    private boolean mPerformanceGamePowerModeOn = false;
+     private final GameManagerServiceSystemPropertiesWrapper mSysProps;
+     private float mGameDefaultFrameRateValue;
+ 
+@@ -1228,6 +1230,9 @@ public final class GameManagerService extends IGameManagerService.Stub {
+         sendUserMessage(userId, WRITE_SETTINGS, EVENT_SET_GAME_MODE, WRITE_DELAY_MILLIS);
+         sendUserMessage(userId, WRITE_GAME_MODE_INTERVENTION_LIST_FILE,
+                 EVENT_SET_GAME_MODE, 0 /*delayMillis*/);
++        synchronized (mUidObserverLock) {
++            updatePerformanceGamePowerModeLocked();
++        }
+         int gameUid = -1;
+         try {
+             gameUid = mPackageManager.getPackageUidAsUser(packageName, userId);
+@@ -1607,6 +1612,8 @@ public final class GameManagerService extends IGameManagerService.Stub {
+         mPowerManagerInternal.setPowerMode(Mode.GAME_LOADING, false);
+         Slog.v(TAG, "Game power mode OFF (game manager service start/restart)");
+         mPowerManagerInternal.setPowerMode(Mode.GAME, false);
++        Slog.v(TAG, "Performance game power mode OFF (game manager service start/restart)");
++        mPowerManagerInternal.setPowerMode(Mode.FIXED_PERFORMANCE, false);
+ 
+         mGameDefaultFrameRateValue = (float) mSysProps.getInt(
+                 PROPERTY_RO_SURFACEFLINGER_GAME_DEFAULT_FRAME_RATE, 60);
+@@ -2308,6 +2315,44 @@ public final class GameManagerService extends IGameManagerService.Stub {
+     private static native void nativeSetGameModeFrameRateOverride(int uid, float frameRate);
+     private static native void nativeSetGameDefaultFrameRateOverride(int uid, float frameRate);
+ 
++    /**
++     * Holds {@link Mode#FIXED_PERFORMANCE} while only games are in the foreground and at least
++     * one of them runs in {@link GameManager#GAME_MODE_PERFORMANCE}, so the power HAL can apply
++     * its performance profile on request only.
++     */
++    @GuardedBy("mUidObserverLock")
++    private void updatePerformanceGamePowerModeLocked() {
++        if (mPowerManagerInternal == null) {
++            return;
++        }
++        boolean enable = false;
++        if (mNonGameForegroundUids.isEmpty()) {
++            final int userId = ActivityManager.getCurrentUser();
++            for (int uid : mGameForegroundUids) {
++                final String[] packages = mPackageManager.getPackagesForUid(uid);
++                if (packages == null) {
++                    continue;
++                }
++                for (String packageName : packages) {
++                    if (isPackageGame(packageName, userId)
++                            && getGameModeFromSettingsUnchecked(packageName, userId)
++                                    == GameManager.GAME_MODE_PERFORMANCE) {
++                        enable = true;
++                        break;
++                    }
++                }
++                if (enable) {
++                    break;
++                }
++            }
++        }
++        if (enable != mPerformanceGamePowerModeOn) {
++            mPerformanceGamePowerModeOn = enable;
++            Slog.v(TAG, "Performance game power mode " + (enable ? "ON" : "OFF"));
++            mPowerManagerInternal.setPowerMode(Mode.FIXED_PERFORMANCE, enable);
++        }
++    }
++
+     final class MyUidObserver extends UidObserver {
+         @Override
+         public void onUidGone(int uid, boolean disabled) {
+@@ -2343,6 +2388,7 @@ public final class GameManagerService extends IGameManagerService.Stub {
+                         mPowerManagerInternal.setPowerMode(Mode.GAME, false);
+                     }
+                     mNonGameForegroundUids.add(uid);
++                    updatePerformanceGamePowerModeLocked();
+                     return;
+                 }
+                 if (mGameForegroundUids.isEmpty() && mNonGameForegroundUids.isEmpty()) {
+@@ -2355,6 +2401,7 @@ public final class GameManagerService extends IGameManagerService.Stub {
+                 setGameDefaultFrameRateOverride(uid,
+                         getGameDefaultFrameRate(!isGameDefaultFrameRateDisabled));
+                 mGameForegroundUids.add(uid);
++                updatePerformanceGamePowerModeLocked();
+             }
+         }
+ 
+@@ -2373,6 +2420,7 @@ public final class GameManagerService extends IGameManagerService.Stub {
+                         mPowerManagerInternal.setPowerMode(Mode.GAME, true);
+                     }
+                 }
++                updatePerformanceGamePowerModeLocked();
+             }
+         }
+     }
+-- 
+2.53.0
+
