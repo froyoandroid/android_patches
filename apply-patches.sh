@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Apply local patches to upstream-managed AOSP/LineageOS projects.
+# Apply local patches to upstream-managed Project Infinity X (AOSP/LineageOS)
+# projects. Infinity's own frameworks are used, not our forks.
 #
 # Run this once after every `repo sync`, before `lunch`/`m`. It is idempotent:
 # already-applied patches are skipped, so re-running is safe. A patch that no
@@ -14,7 +15,13 @@
 set -euo pipefail
 
 PATCHES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOP="${ANDROID_BUILD_TOP:-$(cd "$PATCHES_DIR/.." && pwd)}"
+# Default to the Project Infinity X tree (~/Chopin/aosp); after
+# `source build/envsetup.sh` ANDROID_BUILD_TOP points there anyway.
+TOP="${ANDROID_BUILD_TOP:-$(cd "$PATCHES_DIR/.." && pwd)/aosp}"
+if [ ! -d "$TOP/.repo" ]; then
+    echo "ANDROID_BUILD_TOP ($TOP) is not a repo checkout" >&2
+    exit 1
+fi
 BRANCH="local-patches"
 GIT_NAME="$(git -C "$PATCHES_DIR" config user.name || echo Firenza)"
 GIT_EMAIL="$(git -C "$PATCHES_DIR" config user.email || echo 75577700+froyoandroid@users.noreply.github.com)"
@@ -31,7 +38,10 @@ apply_one() {
         return 0
     fi
     # Put the commit on a topic branch so `repo sync` rebases it forward.
-    ( cd "$dir" && { repo start "$BRANCH" . >/dev/null 2>&1 || git checkout -B "$BRANCH" >/dev/null 2>&1; } )
+    # Never force-reset an existing branch: reuse it, or create it.
+    ( cd "$dir" && { repo start "$BRANCH" . >/dev/null 2>&1 \
+        || git checkout "$BRANCH" >/dev/null 2>&1 \
+        || git checkout -b "$BRANCH" >/dev/null 2>&1; } )
     # The upstream checkouts carry no git identity (and global config is off
     # limits), so commit as the identity configured in this patches repo.
     if git -C "$dir" -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \

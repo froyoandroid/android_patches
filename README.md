@@ -1,15 +1,16 @@
-# android_patches — local patches for the chopin/ares MT6893 LOS 23.2 tree
+# android_patches — local patches for the chopin MT6893 Project Infinity X 17 tree
 
-Small, self-contained changes to **upstream-managed** AOSP/LineageOS projects
-that don't justify forking the whole repo. Wired into the tree via
-`.repo/local_manifests/mt6893.xml` (cloned to `patches/`).
+Small, self-contained changes to **upstream-managed** Infinity X (AOSP/LineageOS)
+projects that don't justify forking the whole repo. Applied on top of
+Infinity's own frameworks (branch `infinity-x`; the EvoX/crDroid fork repos are
+not used). Lives in `~/Chopin/patches`; `TOP` defaults to `~/Chopin/aosp`.
 
 ## Usage
 
 After every `repo sync`, before `lunch`/`m`:
 
 ```bash
-./patches/apply-patches.sh
+~/Chopin/patches/apply-patches.sh   # or ANDROID_BUILD_TOP=<tree> ...
 ```
 
 Idempotent — already-applied patches are skipped; a patch that no longer
@@ -21,7 +22,15 @@ applies stops the script so you can rebase it (a loud failure, by design).
 |---|---|---|
 | `system/core` | rate-limit RefBase explicit-destruction backtrace | MediaTek `libgpu_aux` trips `RefBase`'s per-object CallStack capture on every `eglDestroyImageKHR`, pegging the GPU thread → media-playback stutter. See PORT-LOG 2026-07-23. |
 | `frameworks/av` | Revert "codec2: Extend the queue empty work hack to MTK decoders too" | MTK decoder behavior (was the sole delta of the retired `frameworks/av` fork). Re-evaluate whether upstream still needs it. |
-| `frameworks/av` | libcameraservice: Report client and operating mode to the MediaTek ATMs HAL | Stock chopin cameraserver (libcameraimpl) set APP_NAME / OPER_MODE on `vendor.mediatek.hardware.camera.atms@1.0::IATMs/default`; MTK HAL paths branch on them. No-op unless `ro.camera.atms_factor.enabled=true` (set by mt6893-common). |
+| `frameworks/av` | 0006 libcameraservice: Report client and operating mode to the MediaTek ATMs HAL | Stock chopin cameraserver (libcameraimpl) set APP_NAME / OPER_MODE on `vendor.mediatek.hardware.camera.atms@1.0::IATMs/default`; MTK HAL paths branch on them. No-op unless `ro.camera.atms_factor.enabled=true` (set by mt6893-common). |
+
+| `frameworks/av` | 0003 fractional I-frame intervals, 0004 Xiaomi custom stream sizes unrounded, 0005 time-lapse timestamps | camera/media fixes for chopin. |
+| `frameworks/base` | 0001 CameraServiceProxy CAMERA_STREAMING_MID, 0002 GameManagerService FIXED_PERFORMANCE | power hints (0001 gated by `ro.camera.notify_power_hint`). |
+| `frameworks/base` | 0003 SystemUI AxPlatform: stop holding an AccessPointCallback | Infinity's AxionOS `AxPlatformObservers` kept a Wi-Fi AccessPointCallback, i.e. 10 s scans / game ping spikes. |
+
+Dropped for Infinity: Settings maintainer cert (Infinity reads `ro.infinity.maintainer`
+from `INFINITY_MAINTAINER`) and recovery unsigned install (Infinity already skips
+package verification).
 
 ## Adding a patch
 

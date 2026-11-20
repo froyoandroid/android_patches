@@ -1,7 +1,7 @@
-From aa36172cf9e11e30a7509861ddb64636cbe43d2a Mon Sep 17 00:00:00 2001
+From 7b1e2602b8021ce28c888f963a480a9d0bba8ab9 Mon Sep 17 00:00:00 2001
 From: Firenza <75577700+froyoandroid@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 12:09:03 +0000
-Subject: [PATCH] libcameraservice: Report client and operating mode to the 
+Subject: [PATCH] libcameraservice: Report client and operating mode to the
  MediaTek ATMs HAL
 
 MediaTek camera HALs (chopin: libmtkcam_device3_hal, the ov64b40 IdxMgr,
@@ -23,16 +23,16 @@ ro.camera.atms_factor.enabled=true.
 Change-Id: I3633407f17783b7badaea4d486d1bf0a24800bef
 ---
  services/camera/libcameraservice/Android.bp   |   1 +
- .../camera/libcameraservice/CameraService.cpp |   3 +
+ .../camera/libcameraservice/CameraService.cpp |   2 +
  .../device3/Camera3Device.cpp                 |   3 +
  .../libcameraservice/utils/AtmsFactor.cpp     | 186 ++++++++++++++++++
  .../libcameraservice/utils/AtmsFactor.h       |  45 +++++
- 5 files changed, 238 insertions(+)
+ 5 files changed, 237 insertions(+)
  create mode 100644 services/camera/libcameraservice/utils/AtmsFactor.cpp
  create mode 100644 services/camera/libcameraservice/utils/AtmsFactor.h
 
 diff --git a/services/camera/libcameraservice/Android.bp b/services/camera/libcameraservice/Android.bp
-index d32a3548d7..ce4d4ccf49 100644
+index 96272340cc..1b10c80f95 100644
 --- a/services/camera/libcameraservice/Android.bp
 +++ b/services/camera/libcameraservice/Android.bp
 @@ -211,6 +211,7 @@ cc_library {
@@ -42,12 +42,12 @@ index d32a3548d7..ce4d4ccf49 100644
 +        "utils/AtmsFactor.cpp",
          "utils/Utils.cpp",
          "utils/VirtualDeviceCameraIdMapper.cpp",
-         "ext/ICameraServiceExt.cpp",
+     ],
 diff --git a/services/camera/libcameraservice/CameraService.cpp b/services/camera/libcameraservice/CameraService.cpp
-index eda51932eb..ac4a825347 100644
+index 222aaa4172..41e3f21c29 100644
 --- a/services/camera/libcameraservice/CameraService.cpp
 +++ b/services/camera/libcameraservice/CameraService.cpp
-@@ -84,6 +84,7 @@
+@@ -85,6 +85,7 @@
  #include "CameraService.h"
  #include "api1/Camera2Client.h"
  #include "api2/CameraDeviceClient.h"
@@ -55,15 +55,14 @@ index eda51932eb..ac4a825347 100644
  #include "utils/CameraServiceProxyWrapper.h"
  #include "utils/CameraTraces.h"
  #include "utils/SessionConfigurationUtils.h"
-@@ -2610,6 +2611,8 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
+@@ -2624,6 +2625,7 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
+             clientAttribution.packageName.value_or(kUnknownPackageName);
  
      sCurrPackageName = clientPackageName;
- 
 +    atms::setClientName(clientPackageName);
-+
+ 
      {
          // Acquire mServiceLock and prevent other clients from connecting
-         std::unique_ptr<AutoConditionLock> lock =
 diff --git a/services/camera/libcameraservice/device3/Camera3Device.cpp b/services/camera/libcameraservice/device3/Camera3Device.cpp
 index c6839e09e5..8d9ea7816d 100644
 --- a/services/camera/libcameraservice/device3/Camera3Device.cpp
