@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 09:58:00 +0700
+Subject: [PATCH] libfs_avb: Allow LKs patched with kaeru to boot on AOSP
+
+When kaeru bootloader lock spoofing (`fastboot oem bldr_spoof on`) is
+active, LK passes `androidboot.verifiedbootstate=green` while booting
+custom AOSP partitions. Allow `IsDeviceUnlocked()` in `libfs_avb` to
+accept both `"orange"` and `"green"` so `first_stage_init` does not
+reject custom partitions under spoofed lock state.
+---
+ libfs_avb/util.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/libfs_avb/util.cpp b/libfs_avb/util.cpp
+index 1111111..2222222 100644
+--- a/libfs_avb/util.cpp
++++ b/libfs_avb/util.cpp
+@@ -111,7 +111,7 @@ bool IsDeviceUnlocked() {
+     std::string verified_boot_state;
+ 
+     if (fs_mgr_get_boot_config("verifiedbootstate", &verified_boot_state)) {
+-        return verified_boot_state == "orange";
++        return verified_boot_state == "orange" || verified_boot_state == "green";
+     }
+     return false;
+ }
+-- 
+2.43.0

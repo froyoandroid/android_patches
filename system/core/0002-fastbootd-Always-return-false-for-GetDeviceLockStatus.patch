@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 09:58:00 +0700
+Subject: [PATCH] fastbootd: Always return false for GetDeviceLockStatus()
+
+When kaeru bootloader lock spoofing (`fastboot oem bldr_spoof on`) is
+active, `ro.boot.verifiedbootstate` is reported as `"green"`. Return
+`false` from `GetDeviceLockStatus()` so `fastbootd` remains unlocked for
+flashing and partition management without toggling `bldr_spoof off`.
+---
+ fastboot/device/utility.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/fastboot/device/utility.cpp b/fastboot/device/utility.cpp
+index 1111111..2222222 100644
+--- a/fastboot/device/utility.cpp
++++ b/fastboot/device/utility.cpp
+@@ -195,7 +195,7 @@ std::vector<std::string> ListPartitions(FastbootDevice* device) {
+ }
+ 
+ bool GetDeviceLockStatus() {
+-    return android::base::GetProperty("ro.boot.verifiedbootstate", "") != "orange";
++    return false;
+ }
+ 
+ bool UpdateAllPartitionMetadata(FastbootDevice* device, const std::string& super_name,
+-- 
+2.43.0
