@@ -28,7 +28,6 @@ applies stops the script so you can rebase it (a loud failure, by design).
 
 | `frameworks/av` | 0003 fractional I-frame intervals, 0004 Xiaomi custom stream sizes unrounded, 0005 time-lapse timestamps | camera/media fixes for chopin. |
 | `frameworks/base` | 0001 CameraServiceProxy CAMERA_STREAMING_MID, 0002 GameManagerService FIXED_PERFORMANCE | power hints (0001 gated by `ro.camera.notify_power_hint`). |
-| `frameworks/base` | 0003 SystemUI AxPlatform: stop holding an AccessPointCallback | Infinity's AxionOS `AxPlatformObservers` kept a Wi-Fi AccessPointCallback, i.e. 10 s scans / game ping spikes. |
 
 Dropped for Infinity: Settings maintainer cert (Infinity reads `ro.infinity.maintainer`
 from `INFINITY_MAINTAINER`) and recovery unsigned install (Infinity already skips
