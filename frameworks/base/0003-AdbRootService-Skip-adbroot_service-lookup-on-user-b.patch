@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 13:30:00 +0700
+Subject: [PATCH] AdbRootService: Skip adbroot_service lookup on user builds
+
+The adb_root binary is not shipped on user builds, and device/lineage/sepolicy
+excludes adbroot policy from user builds so u:r:adbroot:s0 is not compiled into
+precompiled_sepolicy. Short-circuit getService() when Build.IS_USER is true so
+Settings Developer Options does not query ServiceManager for adbroot_service
+and trigger repeated adbroot_service find AVCs and E/AdbRootService errors.
+
+---
+ core/java/android/adb/AdbRootService.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/core/java/android/adb/AdbRootService.java b/core/java/android/adb/AdbRootService.java
+index 000000000000..111111111111 100644
+--- a/core/java/android/adb/AdbRootService.java
++++ b/core/java/android/adb/AdbRootService.java
+@@ -17,6 +17,7 @@
+ package android.adb;
+ 
+ import android.adbroot.IAdbRootService;
++import android.os.Build;
+ import android.os.IBinder;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+@@ -44,6 +45,10 @@ public class AdbRootService {
+ 
+     private synchronized IAdbRootService getService()
+             throws RemoteException {
++        if (Build.IS_USER) {
++            return null;
++        }
++
+         if (mService != null) {
+             return mService;
+         }
+-- 
+2.43.0

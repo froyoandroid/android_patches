@@ -27,7 +27,7 @@ applies stops the script so you can rebase it (a loud failure, by design).
 | `frameworks/av` | 0006 libcameraservice: Report client and operating mode to the MediaTek ATMs HAL | Stock chopin cameraserver (libcameraimpl) set APP_NAME / OPER_MODE on `vendor.mediatek.hardware.camera.atms@1.0::IATMs/default`; MTK HAL paths branch on them. No-op unless `ro.camera.atms_factor.enabled=true` (set by mt6893-common). |
 
 | `frameworks/av` | 0003 fractional I-frame intervals, 0004 Xiaomi custom stream sizes unrounded, 0005 time-lapse timestamps | camera/media fixes for chopin. |
-| `frameworks/base` | 0001 CameraServiceProxy CAMERA_STREAMING_MID, 0002 GameManagerService FIXED_PERFORMANCE | power hints (0001 gated by `ro.camera.notify_power_hint`). |
+| `frameworks/base` | 0001 CameraServiceProxy CAMERA_STREAMING_MID, 0002 GameManagerService FIXED_PERFORMANCE, 0003 AdbRootService skip adbroot_service lookup on user builds | power hints (0001 gated by `ro.camera.notify_power_hint`) and silencing `adbroot_service` lookup on `-user` builds. |
 | `device/lineage/sepolicy` | 0001 sepolicy: Guard adbroot policy behind non-user builds | Move `adbroot` types, rules, and context entries into `common/adbroot` and include only when `TARGET_BUILD_VARIANT != user` so `-user` builds do not compile `u:r:adbroot:s0` into `system_ext_sepolicy.cil` / `precompiled_sepolicy`. |
 
 Dropped for Infinity: Settings maintainer cert (Infinity reads `ro.infinity.maintainer`
