@@ -1,10 +1,5 @@
 # android_patches — local patches for the chopin MT6893 Project Infinity X 17 tree
 
-Small, self-contained changes to **upstream-managed** Infinity X (AOSP/LineageOS)
-projects that don't justify forking the whole repo. Applied on top of
-Infinity's own frameworks (branch `infinity-x`; the EvoX/crDroid fork repos are
-not used). Lives in `~/Chopin/patches`; `TOP` defaults to `~/Chopin/aosp`.
-
 ## Usage
 
 After every `repo sync`, before `lunch`/`m`:
@@ -29,6 +24,10 @@ applies stops the script so you can rebase it (a loud failure, by design).
 | `frameworks/av` | 0003 fractional I-frame intervals, 0004 Xiaomi custom stream sizes unrounded, 0005 time-lapse timestamps | camera/media fixes for chopin. |
 | `frameworks/base` | 0001 CameraServiceProxy CAMERA_STREAMING_MID, 0002 GameManagerService FIXED_PERFORMANCE, 0003 AdbRootService skip adbroot_service lookup on user builds | power hints (0001 gated by `ro.camera.notify_power_hint`) and silencing `adbroot_service` lookup on `-user` builds. |
 | `device/lineage/sepolicy` | 0001 sepolicy: Guard adbroot policy behind non-user builds | Move `adbroot` types, rules, and context entries into `common/adbroot` and include only when `TARGET_BUILD_VARIANT != user` so `-user` builds do not compile `u:r:adbroot:s0` into `system_ext_sepolicy.cil` / `precompiled_sepolicy`. |
+| `frameworks/base` | Infinity-X general: SystemUI colored icons setting, date format once per layout, shade header insets | SystemUI shade/status bar per-frame work and layout fixes. |
+| `packages/apps/Dialer` | Infinity-X general: InCallUI skips CE preferences before first unlock | incoming call before first unlock no longer crashes Dialer. |
+| `packages/apps/Launcher3` | Infinity-X general: Clear all without snapshot, seek bar Launcher namespace, navbar burn-in interval >= 15 s | recents and launcher settings fixes. |
+| `packages/modules/Bluetooth`, `packages/services/Telecomm` | Infinity-X general: keep connectAudio behind a pending disconnect, keep SCO on same BT route | call audio over Bluetooth headsets. |
 
 Dropped for Infinity: Settings maintainer cert (Infinity reads `ro.infinity.maintainer`
 from `INFINITY_MAINTAINER`) and recovery unsigned install (Infinity already skips

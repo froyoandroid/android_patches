@@ -1,0 +1,96 @@
+From 33bcc61a30abb2f3d01de960160140f38fb9b813 Mon Sep 17 00:00:00 2001
+From: akifakif32 <mhmtkfdrn@gmail.com>
+Date: Mon, 14 Dec 2026 20:35:54 +0300
+Subject: [PATCH] SystemUI: Read the colored status bar icons setting only when
+ it changes
+
+NotificationIconContainer read Settings.System.STATUSBAR_COLORED_ICONS
+with a binder call each time it applied the icon states, which happens
+on every frame while the shade or the lock screen lays out. Read it once
+when the view is attached and again when the setting changes.
+
+Assisted-by: LLM
+---
+ .../phone/NotificationIconContainer.java      | 39 +++++++++++++++++--
+ 1 file changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationIconContainer.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationIconContainer.java
+index c41ff2b..6c10e90 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationIconContainer.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NotificationIconContainer.java
+@@ -23,6 +23,9 @@ import android.graphics.Canvas;
+ import android.graphics.Color;
+ import android.graphics.Paint;
+ import android.graphics.drawable.Icon;
++import android.database.ContentObserver;
++import android.os.Handler;
++import android.os.Looper;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+ import android.util.AttributeSet;
+@@ -132,12 +135,42 @@ public class NotificationIconContainer extends ViewGroup {
+     private boolean mUseIncreasedIconScale;
+     private String mLogTag = "none";
+ 
++    // Read once and on change: the icon states are applied on every frame.
++    private boolean mColoredIcons;
++    private final ContentObserver mColoredIconsObserver =
++            new ContentObserver(new Handler(Looper.getMainLooper())) {
++                @Override
++                public void onChange(boolean selfChange) {
++                    updateColoredIcons();
++                }
++            };
++
+     public NotificationIconContainer(Context context, AttributeSet attrs) {
+         super(context, attrs);
+         initResources();
+         setWillNotDraw(!(DEBUG || DEBUG_OVERFLOW));
+     }
+ 
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        getContext().getContentResolver().registerContentObserver(
++                Settings.System.getUriFor(Settings.System.STATUSBAR_COLORED_ICONS), false,
++                mColoredIconsObserver, UserHandle.USER_ALL);
++        updateColoredIcons();
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        getContext().getContentResolver().unregisterContentObserver(mColoredIconsObserver);
++        super.onDetachedFromWindow();
++    }
++
++    private void updateColoredIcons() {
++        mColoredIcons = Settings.System.getIntForUser(getContext().getContentResolver(),
++                Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
++    }
++
+     private void initResources() {
+         mDotPadding = getResources().getDimensionPixelSize(R.dimen.overflow_icon_dot_padding);
+         int staticDotRadius = getResources().getDimensionPixelSize(R.dimen.overflow_dot_radius);
+@@ -760,8 +793,7 @@ public class NotificationIconContainer extends ViewGroup {
+                     }
+                 }
+                 icon.setVisibleState(visibleState, animationsAllowed);
+-                boolean newIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
+-                            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
++                boolean newIconStyle = mColoredIcons;
+                 if (icon.getStatusBarIcon().pkg.contains("systemui") || !newIconStyle) {
+                     if (mOverrideIconColor) {
+                         int overrideIconColor = mUseInverseOverrideIconColor
+@@ -799,8 +831,7 @@ public class NotificationIconContainer extends ViewGroup {
+             super.initFrom(view);
+             if (view instanceof StatusBarIconView) {
+                 StatusBarIconView icon = (StatusBarIconView) view;
+-                boolean newIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
+-                            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
++                boolean newIconStyle = mColoredIcons;
+                 if (icon.getStatusBarIcon().pkg.contains("systemui") || !newIconStyle) {
+                     iconColor = ((StatusBarIconView) view).getStaticDrawableColor();
+                 } else {
+-- 
+2.48.1
+

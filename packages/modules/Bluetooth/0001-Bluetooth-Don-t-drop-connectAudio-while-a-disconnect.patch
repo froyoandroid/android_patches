@@ -1,0 +1,41 @@
+From ec21dd5744a03b00b20aba253d5721b313cf0830 Mon Sep 17 00:00:00 2001
+From: akifakif32 <mhmtkfdrn@gmail.com>
+Date: Wed, 16 Dec 2026 00:56:36 +0300
+Subject: [PATCH] Bluetooth: Don't drop connectAudio while a disconnect is
+ pending
+
+connectAudio returns success without doing anything when the audio
+state is not disconnected. A disconnectAudio that is still queued in the
+state machine, or deferred while audio is connecting, leaves the audio
+state connecting or connected, so a connectAudio right behind it is
+dropped and SCO is never connected again. Telecom does this when it
+disconnects and reconnects the same headset at the start of a call.
+
+Send the request to the state machine whenever audio is not idle:
+AudioConnecting and AudioDisconnecting defer it until the pending
+transition completes, and AudioOn ignores it if audio stays on.
+
+Assisted-by: LLM
+---
+ .../app/src/com/android/bluetooth/hfp/HeadsetService.java    | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/android/app/src/com/android/bluetooth/hfp/HeadsetService.java b/android/app/src/com/android/bluetooth/hfp/HeadsetService.java
+index 6543d02..02fd98c 100644
+--- a/android/app/src/com/android/bluetooth/hfp/HeadsetService.java
++++ b/android/app/src/com/android/bluetooth/hfp/HeadsetService.java
+@@ -1295,6 +1295,11 @@ public class HeadsetService extends ConnectableProfile {
+             }
+             if (stateMachine.getAudioState() != BluetoothHeadset.STATE_AUDIO_DISCONNECTED) {
+                 logD("connectAudio: audio is not idle for device " + device);
++                // A DISCONNECT_AUDIO may still be queued ahead of this request, e.g. when a
++                // caller disconnects and reconnects the same device back to back. Hand the
++                // request to the state machine so it is not lost: AudioConnecting and
++                // AudioDisconnecting defer it, AudioOn ignores it if audio stays on.
++                stateMachine.sendMessage(HeadsetStateMachine.CONNECT_AUDIO, device);
+                 logScoSessionMetric(
+                         device,
+                         BluetoothStatsLog
+-- 
+2.48.1
+

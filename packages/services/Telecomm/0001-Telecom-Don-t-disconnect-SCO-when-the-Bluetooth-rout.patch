@@ -1,0 +1,49 @@
+From faa75c3d52f806a838a95b46a1aca0f3c3b2af7b Mon Sep 17 00:00:00 2001
+From: akifakif32 <mhmtkfdrn@gmail.com>
+Date: Wed, 16 Dec 2026 00:36:39 +0300
+Subject: [PATCH] Telecom: Don't disconnect SCO when the Bluetooth route stays
+ the same
+
+mScoAudioConnectedDevice only follows the communication device callback
+of the audio framework, so it is null for the first Bluetooth call after
+a boot and lags behind the stack in general. When an outgoing call
+reaches DIALING, UPDATE_SYSTEM_AUDIO_ROUTE enters the same active
+Bluetooth route again. The device is not seen as connected yet, so the
+controller disconnects SCO and asks to connect the same device right
+away.
+
+If SCO came up in between, the disconnect tears it down and the connect
+request finds the audio state still connected, so HeadsetService drops
+it. Nothing connects SCO again and the call stays without audio.
+
+The route does not change in that case, so keep the link.
+
+Assisted-by: LLM
+---
+ .../server/telecom/CallAudioRouteController.java       | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/com/android/server/telecom/CallAudioRouteController.java b/src/com/android/server/telecom/CallAudioRouteController.java
+index c26baf3..d4ec307 100644
+--- a/src/com/android/server/telecom/CallAudioRouteController.java
++++ b/src/com/android/server/telecom/CallAudioRouteController.java
+@@ -954,6 +954,16 @@ public class CallAudioRouteController extends CallsManagerListenerBase
+         boolean shouldAvoidBtDisconnect =
+                 shouldAvoidBluetoothDisconnect(
+                         isScoDeviceAlreadyConnected, isOriginAlreadyDisconnected);
++        // The origin and the destination are the same active Bluetooth device, so the route is
++        // not changing: SCO for it is either up already or still being set up, while
++        // mScoAudioConnectedDevice only follows the audio framework's communication device
++        // callback, which can lag behind the stack. Disconnecting here just to connect the same
++        // device again races with the SCO setup (the reconnect is dropped while the disconnect is
++        // still pending) and can leave the call without audio, so keep the link.
++        if (mIsActive && isDestRouteActive && destRoute.getType() == TYPE_BLUETOOTH_SCO
++                && destRoute.equals(originRoute)) {
++            shouldAvoidBtDisconnect = true;
++        }
+         // Override shouldAvoidBtDisconnect if we're moving to inactive routing. We will never run
+         // fully through the destination routing logic but in the original routing logic, we should
+         // ensure that we always call AudioManager#clearCommunicationDevice at the end of the call.
+-- 
+2.48.1
+

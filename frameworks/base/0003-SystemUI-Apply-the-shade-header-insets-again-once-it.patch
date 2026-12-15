@@ -1,0 +1,59 @@
+From f2df43494569b65ef27d714a2ea429605961fe51 Mon Sep 17 00:00:00 2001
+From: akifakif32 <mhmtkfdrn@gmail.com>
+Date: Tue, 15 Dec 2026 05:38:57 +0300
+Subject: [PATCH] SystemUI: Apply the shade header insets again once its width
+ is known
+
+The window insets reach the shade header before its first layout, while
+it is still 0 wide. With a center cutout, updateConstraintsForInsets()
+then computes a negative position for the center guides, which Guideline
+ignores, so the guides stay at the start and the date gets no room. The
+insets are applied again only on a density or font scale change.
+
+Apply the last insets again whenever the width of the header changes.
+
+Assisted-by: LLM
+---
+ .../android/systemui/shade/ShadeHeaderController.kt  | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt b/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt
+index 96d8343..d1e2882 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt
++++ b/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt
+@@ -258,6 +258,16 @@ constructor(
+             }
+         }
+ 
++    // The insets come before the first layout, while the header is still 0 wide, which leaves the
++    // center cutout guides at the start and the date no room until the next configuration change.
++    // Apply them again once the width is known, and whenever it changes.
++    private val headerLayoutChangeListener =
++        View.OnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
++            if (right - left != oldRight - oldLeft) {
++                lastInsets?.let { updateConstraintsForInsets(v as MotionLayout, it) }
++            }
++        }
++
+     private val insetListener =
+         View.OnApplyWindowInsetsListener { view, insets ->
+             val windowInsets = WindowInsets(insets)
+@@ -447,6 +457,7 @@ constructor(
+         updateCarrierGroupPadding()
+ 
+         header.setOnApplyWindowInsetsListener(insetListener)
++        header.addOnLayoutChangeListener(headerLayoutChangeListener)
+ 
+         clock.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+             val newPivot = if (v.isLayoutRtl) v.width.toFloat() else 0f
+@@ -468,6 +479,7 @@ constructor(
+     }
+ 
+     override fun onViewDetached() {
++        header.removeOnLayoutChangeListener(headerLayoutChangeListener)
+         clock.setOnClickListener(null)
+         date.setOnClickListener(null)
+         privacyIconsController.chipVisibilityListener = null
+-- 
+2.48.1
+

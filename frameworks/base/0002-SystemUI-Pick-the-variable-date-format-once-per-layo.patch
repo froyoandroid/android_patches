@@ -1,0 +1,149 @@
+From 610f114506840a3ab5527d5c2bc7cf060cc0eb7a Mon Sep 17 00:00:00 2001
+From: akifakif32 <mhmtkfdrn@gmail.com>
+Date: Mon, 14 Dec 2026 20:36:04 +0300
+Subject: [PATCH] SystemUI: Pick the variable date format once per layout pass
+
+The shade header measures the date for each of its layouts (MotionLayout
+measures the start and the end constraint sets), so the same layout pass
+offers it different widths. VariableDateViewController picked a format at
+each of them: one width fits the long date and the other only the short
+one, so the format flipped back and forth, and every flip changed the text
+and requested another layout. On a device with a center cutout the shade
+then laid out on every frame, also with the screen off, and SystemUI used
+about half of a CPU core from boot until a configuration change.
+
+Collect the widths of a layout pass and pick the format once it is over:
+the narrowest one while QQS is shown, so that the date fits in all of its
+layouts, and the widest one in QS.
+
+A new pick also came only from a new width, and a few paths never got
+one:
+- crossing the QS expansion midpoint posts measure(0, 0), which
+  VariableDateView does not report since the width is UNSPECIFIED, so
+  the pattern picked for the previous state stays;
+- a text that changes at the same width, on a new day or in another
+  locale, keeps a pattern that may no longer fit;
+- maybeChangeFormat() skips the measurement when the width grew with the
+  long pattern or shrank with the empty one, so a forgotten width never
+  brings the date back once it went empty;
+- a frozen or detached view still records the width as handled.
+
+Request a layout pass at the midpoint, forget the width when the text
+changes or the view detaches, record it only when a format is picked,
+and always measure the patterns.
+
+Assisted-by: LLM
+---
+ .../policy/VariableDateViewController.kt      | 61 ++++++++++++++-----
+ 1 file changed, 47 insertions(+), 14 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt b/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt
+index 9f8759c..478b610 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt
+@@ -106,6 +106,10 @@ class VariableDateViewController(
+ 
+     private var isQsExpanded = false
+     private var lastWidth = Integer.MAX_VALUE
++    // Widths offered by the measure passes since the format was last picked, see pickFormat().
++    private var minPendingWidth = Integer.MAX_VALUE
++    private var maxPendingWidth = Integer.MIN_VALUE
++    private var pickFormatPosted = false
+     private var lastText = ""
+     private var currentTime = Date()
+ 
+@@ -163,20 +167,48 @@ class VariableDateViewController(
+                     // ignore measured width from AT_MOST passes when in QQS (b/289489856)
+                     return
+                 }
+-                if (availableWidth != lastWidth) {
+-                    // maybeChangeFormat will post if the pattern needs to change.
+-                    maybeChangeFormat(availableWidth)
+-                    lastWidth = availableWidth
++                minPendingWidth = minOf(minPendingWidth, availableWidth)
++                maxPendingWidth = maxOf(maxPendingWidth, availableWidth)
++                if (!pickFormatPosted && post(::pickFormat) == true) {
++                    pickFormatPosted = true
+                 }
+             }
+         }
+ 
++    /**
++     * Picks the format once the layout pass is over, from all the widths it measured.
++     *
++     * The header measures this view for each of its layouts (MotionLayout measures the start and
++     * the end constraint sets) and so offers different widths in the same pass. Picking a format
++     * at each of them flips it back and forth, and every flip changes the text and requests
++     * another layout: the shade then lays out on every frame, also with the screen off. Use the
++     * narrowest width while QQS is shown, so that the date fits in all of its layouts, and the
++     * widest one in QS.
++     */
++    private fun pickFormat() {
++        pickFormatPosted = false
++        val width = if (isQsExpanded) maxPendingWidth else minPendingWidth
++        minPendingWidth = Integer.MAX_VALUE
++        maxPendingWidth = Integer.MIN_VALUE
++        // Leave lastWidth alone when no format is picked, so that it is picked once possible.
++        if (!isAttachedToWindow || mView.freezeSwitching) return
++        if (width == Integer.MAX_VALUE || width == Integer.MIN_VALUE) return
++        if (width != lastWidth) {
++            // maybeChangeFormat will post if the pattern needs to change.
++            maybeChangeFormat(width)
++            lastWidth = width
++        }
++    }
++
+     private fun onQsExpansionFractionChanged(qsExpansionFraction: Float) {
+         val newIsQsExpanded = qsExpansionFraction > 0.5
+         if (newIsQsExpanded != isQsExpanded) {
+             isQsExpanded = newIsQsExpanded
+-            // manually trigger a measure pass midway through the transition from QS to QQS
+-            post { mView.measure(0, 0) }
++            // QQS and QS pick from different widths, so pick again midway through the transition.
++            // measure(0, 0) passes UNSPECIFIED, which VariableDateView does not report: request a
++            // layout pass instead.
++            lastWidth = Integer.MAX_VALUE
++            post { mView.requestLayout() }
+         }
+     }
+ 
+@@ -206,6 +238,10 @@ class VariableDateViewController(
+ 
+     override fun onViewDetached() {
+         dateFormat = null
++        lastWidth = Integer.MAX_VALUE
++        pickFormatPosted = false
++        minPendingWidth = Integer.MAX_VALUE
++        maxPendingWidth = Integer.MIN_VALUE
+         mView.onAttach(null)
+         broadcastDispatcher.unregisterReceiver(intentReceiver)
+     }
+@@ -219,20 +255,17 @@ class VariableDateViewController(
+ 
+         val text = getTextForFormat(currentTime, dateFormat!!)
+         if (text != lastText) {
++            // The new text may not fit the width the current pattern was picked for.
++            lastWidth = Integer.MAX_VALUE
+             mView.setText(text)
+             lastText = text
+         }
+     }
+ 
+     private fun maybeChangeFormat(availableWidth: Int) {
+-        if (
+-            mView.freezeSwitching ||
+-                availableWidth > lastWidth && datePattern == longerPattern ||
+-                availableWidth < lastWidth && datePattern == ""
+-        ) {
+-            // Nothing to do
+-            return
+-        }
++        // Measure the patterns even when the width only grew or shrank: a reset lastWidth or a
++        // longer text makes the direction meaningless.
++        if (mView.freezeSwitching) return
+         if (DEBUG) Log.d(TAG, "Width changed. Maybe changing pattern")
+         // Start with longer pattern and see what fits
+         var text = getTextForFormat(currentTime, getFormatFromPattern(longerPattern))
+-- 
+2.48.1
+
