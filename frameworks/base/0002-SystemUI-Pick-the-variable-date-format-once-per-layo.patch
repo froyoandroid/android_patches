@@ -3,34 +3,10 @@ From: akifakif32 <mhmtkfdrn@gmail.com>
 Date: Mon, 14 Dec 2026 20:36:04 +0300
 Subject: [PATCH] SystemUI: Pick the variable date format once per layout pass
 
-The shade header measures the date for each of its layouts (MotionLayout
-measures the start and the end constraint sets), so the same layout pass
-offers it different widths. VariableDateViewController picked a format at
-each of them: one width fits the long date and the other only the short
-one, so the format flipped back and forth, and every flip changed the text
-and requested another layout. On a device with a center cutout the shade
-then laid out on every frame, also with the screen off, and SystemUI used
-about half of a CPU core from boot until a configuration change.
-
-Collect the widths of a layout pass and pick the format once it is over:
-the narrowest one while QQS is shown, so that the date fits in all of its
-layouts, and the widest one in QS.
-
-A new pick also came only from a new width, and a few paths never got
-one:
-- crossing the QS expansion midpoint posts measure(0, 0), which
-  VariableDateView does not report since the width is UNSPECIFIED, so
-  the pattern picked for the previous state stays;
-- a text that changes at the same width, on a new day or in another
-  locale, keeps a pattern that may no longer fit;
-- maybeChangeFormat() skips the measurement when the width grew with the
-  long pattern or shrank with the empty one, so a forgotten width never
-  brings the date back once it went empty;
-- a frozen or detached view still records the width as handled.
-
-Request a layout pass at the midpoint, forget the width when the text
-changes or the view detaches, record it only when a format is picked,
-and always measure the patterns.
+The shade header measures the date at several widths in one layout
+pass, so the format kept flipping and the shade laid out on every frame.
+Pick it once per pass, and pick again when QS crosses the midpoint or
+the text changes.
 
 Assisted-by: LLM
 ---

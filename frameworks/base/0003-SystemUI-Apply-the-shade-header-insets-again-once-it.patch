@@ -4,13 +4,9 @@ Date: Tue, 15 Dec 2026 05:38:57 +0300
 Subject: [PATCH] SystemUI: Apply the shade header insets again once its width
  is known
 
-The window insets reach the shade header before its first layout, while
-it is still 0 wide. With a center cutout, updateConstraintsForInsets()
-then computes a negative position for the center guides, which Guideline
-ignores, so the guides stay at the start and the date gets no room. The
-insets are applied again only on a density or font scale change.
-
-Apply the last insets again whenever the width of the header changes.
+The insets arrive while the header is still 0 wide, so the center
+guides get a negative position and the date gets no room. Apply them
+again when the width changes.
 
 Assisted-by: LLM
 ---

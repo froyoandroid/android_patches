@@ -4,10 +4,8 @@ Date: Mon, 14 Dec 2026 20:35:54 +0300
 Subject: [PATCH] SystemUI: Read the colored status bar icons setting only when
  it changes
 
-NotificationIconContainer read Settings.System.STATUSBAR_COLORED_ICONS
-with a binder call each time it applied the icon states, which happens
-on every frame while the shade or the lock screen lays out. Read it once
-when the view is attached and again when the setting changes.
+NotificationIconContainer read STATUSBAR_COLORED_ICONS with a binder
+call on every frame. Read it once when attached and when it changes.
 
 Assisted-by: LLM
 ---
