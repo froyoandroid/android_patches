@@ -1,0 +1,49 @@
+From 4a591f26f3a38c219350d190fe28efedf8ee7a8d Mon Sep 17 00:00:00 2001
+From: akifakif32 <mhmtkfdrn@gmail.com>
+Date: Thu, 17 Dec 2026 00:51:36 +0300
+Subject: [PATCH] quickstep: Keep the navbar burn-in interval at least 15
+ seconds
+
+An interval of 0 made Timer.schedule() throw and crash the launcher.
+Clamp a stored 0 to the 15 second minimum.
+
+Assisted-by: LLM
+---
+ .../launcher3/taskbar/StashedHandleViewController.java     | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java b/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java
+index da76ec7..a58504c 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java
+@@ -135,6 +135,7 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+     private TaskStackChangeListener mTaskStackChangeListener;
+ 
+     // Burn-in protection
++    private static final int MIN_BURN_IN_INTERVAL_S = 15;
+     private Timer mBurnInTimer;
+     private float mTranslationXForBurnIn;
+     private float mTranslationYForBurnIn;
+@@ -163,7 +164,8 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+                     updateTranslationY();
+                 }
+             } else if (LauncherPrefs.NAVBAR_BURN_IN_INTERVAL.getSharedPrefKey().equals(key)) {
+-                mBurnInShiftIntervalMs = mPrefs.get(LauncherPrefs.NAVBAR_BURN_IN_INTERVAL) * 1000L;
++                mBurnInShiftIntervalMs = Math.max(mPrefs.get(LauncherPrefs.NAVBAR_BURN_IN_INTERVAL),
++                        MIN_BURN_IN_INTERVAL_S) * 1000L;
+                 if (mBurnInProtectionEnabled) {
+                     stopBurnInTimer();
+                     startBurnInTimer();
+@@ -176,7 +178,8 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+         mStashedHandleView.updateHandleColor(
+                 mPrefs.get(STASHED_HANDLE_REGION_IS_DARK), false /* animate */);
+         mBurnInProtectionEnabled = mPrefs.get(LauncherPrefs.NAVBAR_BURN_IN_PROTECTION);
+-        mBurnInShiftIntervalMs = mPrefs.get(LauncherPrefs.NAVBAR_BURN_IN_INTERVAL) * 1000L;
++        mBurnInShiftIntervalMs = Math.max(mPrefs.get(LauncherPrefs.NAVBAR_BURN_IN_INTERVAL),
++                MIN_BURN_IN_INTERVAL_S) * 1000L;
+ 
+         Resources resources = activity.getResources();
+         mHorizontalMaxShift = resources.getDimension(R.dimen.burn_in_protection_horizontal_shift);
+-- 
+2.48.1
+
