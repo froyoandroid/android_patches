@@ -29,6 +29,8 @@ applies stops the script so you can rebase it (a loud failure, by design).
 | `packages/apps/Launcher3` | Infinity-X general: Clear all without snapshot, seek bar Launcher namespace, navbar burn-in interval >= 15 s | recents and launcher settings fixes. |
 | `packages/modules/Bluetooth`, `packages/services/Telecomm` | Infinity-X general: keep connectAudio behind a pending disconnect, keep SCO on same BT route | call audio over Bluetooth headsets. |
 
+| `kernel-6.12` (GKI kernel tree, `ANDROID_BUILD_TOP=~/kernel-6.12`) | 0001 mm: refactor mm_access() to not return NULL (linux-6.12.y 41fb1f3c8a71) | android16-6.12-lts 6.12.97 carries 4bfe8c481846 (CVE-2026-64371), which makes proc_map_files_readdir/lookup trust mm_access() to never return NULL; without this prerequisite, reading /proc/<pid>/map_files of a kthread or exiting task oopses. Drop once the lts branch reaches 6.12.99. |
+
 Dropped for Infinity: Settings maintainer cert (Infinity reads `ro.infinity.maintainer`
 from `INFINITY_MAINTAINER`) and recovery unsigned install (Infinity already skips
 package verification).
