@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 08:56:07 +0700
+Subject: [PATCH] ID: Drop the RAT restriction from the IMS APNs
+
+The IMS APNs of Indosat (510 01), Smartfren (510 09, 510 28),
+Telkomsel (510 10) and XL (510 11) carry bearer_bitmask 14|20 in the
+upstream snapshot, which limits the IMS data network to LTE, LTE-CA
+and NR.
+
+When a VoLTE call on one of these networks moves to GERAN,
+DataNetworkController tears the IMS data network down with
+RAT_NOT_ALLOWED, IMS deregisters and the call is lost. This shows up
+on a POCO X3 GT (MT6893, modem-side IMS) on Indosat, where VoLTE calls
+repeatedly fell back to GPRS or EDGE a few seconds after dialing.
+
+The APN list in the stock firmware of that device defines the same
+IMS APNs without a bearer restriction. Remove bearer_bitmask from the
+five entries so the IMS data network can stay up on any RAT.
+
+Assisted-by: LLM
+---
+ merge-apns-conf.yaml | 55 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 55 insertions(+)
+
+diff --git a/merge-apns-conf.yaml b/merge-apns-conf.yaml
+index 5400b47..20b26e4 100644
+--- a/merge-apns-conf.yaml
++++ b/merge-apns-conf.yaml
+@@ -216,6 +216,61 @@ overrides:
+     mvno_match_data: null
+   set:
+     roaming_protocol: IPV4V6
++- match:
++    carrier: IMS
++    carrier_id: '1537'
++    mcc: '510'
++    mnc: '01'
++    apn: ims
++    type: ims
++    mvno_type: null
++    mvno_match_data: null
++  set:
++    bearer_bitmask: null
++- match:
++    carrier: IMS
++    carrier_id: '1978'
++    mcc: '510'
++    mnc: '09'
++    apn: ims
++    type: ims
++    mvno_type: null
++    mvno_match_data: null
++  set:
++    bearer_bitmask: null
++- match:
++    carrier: IMS
++    carrier_id: '787'
++    mcc: '510'
++    mnc: '10'
++    apn: ims
++    type: ims
++    mvno_type: null
++    mvno_match_data: null
++  set:
++    bearer_bitmask: null
++- match:
++    carrier: IMS
++    carrier_id: '788'
++    mcc: '510'
++    mnc: '11'
++    apn: ims
++    type: ims
++    mvno_type: null
++    mvno_match_data: null
++  set:
++    bearer_bitmask: null
++- match:
++    carrier: IMS
++    carrier_id: '1978'
++    mcc: '510'
++    mnc: '28'
++    apn: ims
++    type: ims
++    mvno_type: null
++    mvno_match_data: null
++  set:
++    bearer_bitmask: null
+ - match:
+     carrier: TIM Connect
+     carrier_id: '1385'
+-- 
+2.53.0
+
