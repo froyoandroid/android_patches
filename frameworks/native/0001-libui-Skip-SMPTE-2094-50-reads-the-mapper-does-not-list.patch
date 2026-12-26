@@ -1,0 +1,71 @@
+From 9b71bb7b4fac6a86e888689bc23953dc7f3597d2 Mon Sep 17 00:00:00 2001
+From: Firenza <75577700+froyoandroid@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 07:45:45 +0000
+Subject: [PATCH] libui: Skip SMPTE 2094-50 reads the mapper does not list
+
+SurfaceFlinger and RenderEngine ask for SMPTE 2094-50 on every buffer
+layer they compose. Mappers built before the type existed answer
+UNSUPPORTED, and some of them log an error and do extra work on each
+call, so a camera preview floods the log with mapper errors.
+
+Look the type up once in listSupportedMetadataTypes and return early
+when it is not gettable.
+
+Assisted-by: LLM
+---
+ libs/ui/Gralloc5.cpp | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/libs/ui/Gralloc5.cpp b/libs/ui/Gralloc5.cpp
+index d4ec87d..3d5586a 100644
+--- a/libs/ui/Gralloc5.cpp
++++ b/libs/ui/Gralloc5.cpp
+@@ -33,6 +33,7 @@
+ #include <vndksupport/linker.h>
+ 
+ #include <cstdint>
++#include <cstring>
+ #include <memory>
+ #include <sstream>
+ #include <string>
+@@ -137,6 +138,25 @@ static const Gralloc5 &getInstance() {
+     return instance;
+ }
+ 
++// Older mappers return UNSUPPORTED for metadata types added after they were built, and some log
++// an error on every such call. Ask once whether a gettable standard type is listed at all.
++static bool isStandardMetadataGettable(AIMapper *mapper, StandardMetadataType type) {
++    const AIMapper_MetadataTypeDescription *descriptions = nullptr;
++    size_t count = 0;
++    if (mapper->v5.listSupportedMetadataTypes(&descriptions, &count) != AIMAPPER_ERROR_NONE ||
++        descriptions == nullptr) {
++        return true;
++    }
++    for (size_t i = 0; i < count; i++) {
++        const auto &metadataType = descriptions[i].metadataType;
++        if (metadataType.name != nullptr && strcmp(metadataType.name, kStandardMetadataName) == 0 &&
++            metadataType.value == static_cast<int64_t>(type)) {
++            return descriptions[i].isGettable;
++        }
++    }
++    return false;
++}
++
+ template <StandardMetadataType T>
+ static auto getStandardMetadata(AIMapper *mapper, buffer_handle_t bufferHandle)
+         -> decltype(StandardMetadata<T>::value::decode(nullptr, 0)) {
+@@ -1046,6 +1066,11 @@ status_t Gralloc5Mapper::getStride(buffer_handle_t bufferHandle, uint32_t *outSt
+ 
+ status_t Gralloc5Mapper::getSmpte2094_50(
+         buffer_handle_t bufferHandle, std::optional<std::vector<uint8_t>>* outSmpte2094_50) const {
++    static const bool sGettable =
++            isStandardMetadataGettable(mMapper, StandardMetadataType::SMPTE2094_50);
++    if (!sGettable) {
++        return UNKNOWN_TRANSACTION;
++    }
+     auto value = getStandardMetadata<StandardMetadataType::SMPTE2094_50>(mMapper, bufferHandle);
+     if (value.has_value()) {
+         *outSmpte2094_50 = std::move(*value);
+-- 
+2.43.0
+

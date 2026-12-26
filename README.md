@@ -19,6 +19,7 @@ applies stops the script so you can rebase it (a loud failure, by design).
 | `system/core` | 0002 fastbootd: Always return false for GetDeviceLockStatus() | Keep `fastbootd` unlocked when `kaeru` `bldr_spoof` reports `ro.boot.verifiedbootstate=green`. |
 | `system/fs/fs_mgr` | 0001 libfs_avb: Allow LKs patched with kaeru to boot on AOSP | Accept `verifiedbootstate=green` in `IsDeviceUnlocked()` so `first_stage_init` boots custom partitions under `kaeru` lock spoofing. |
 | `frameworks/av` | Revert "codec2: Extend the queue empty work hack to MTK decoders too" | MTK decoder behavior (was the sole delta of the retired `frameworks/av` fork). Re-evaluate whether upstream still needs it. |
+| `frameworks/native` | 0001 libui: Skip SMPTE 2094-50 reads the mapper does not list | the lyriq (Android 15) mapper answers UNSUPPORTED and logs `Failed to get metadata. Mapper error: 7` for every composed buffer layer; ask `listSupportedMetadataTypes` once instead. |
 | `frameworks/av` | 0006 libcameraservice: Report client and operating mode to the MediaTek ATMs HAL | Stock chopin cameraserver (libcameraimpl) set APP_NAME / OPER_MODE on `vendor.mediatek.hardware.camera.atms@1.0::IATMs/default`; MTK HAL paths branch on them. No-op unless `ro.camera.atms_factor.enabled=true` (set by mt6893-common). |
 
 | `frameworks/av` | 0003 fractional I-frame intervals, 0004 Xiaomi custom stream sizes unrounded, 0005 time-lapse timestamps | camera/media fixes for chopin. |
